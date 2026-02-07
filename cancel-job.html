@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cancel Job</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            min-height: 100vh;
+        }
+        .container {
+            text-align: center;
+            max-width: 500px;
+            margin: 0 auto;
+        }
+        h1 { font-size: 24px; margin-bottom: 10px; }
+        .subtitle { font-size: 14px; color: var(--tg-theme-hint-color, #999); margin-bottom: 30px; }
+        .reason-list { text-align: left; margin: 20px 0; }
+        .reason-item {
+            padding: 15px;
+            margin: 10px 0;
+            border: 2px solid #ddd;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .reason-item:hover { background: #f5f5f5; }
+        .reason-item.selected {
+            border-color: var(--tg-theme-button-color, #0088cc);
+            background: #e8f4fd;
+        }
+        .btn {
+            background: var(--tg-theme-button-color, #0088cc);
+            color: var(--tg-theme-button-text-color, #ffffff);
+            border: none;
+            padding: 15px 20px;
+            border-radius: 12px;
+            font-size: 16px;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 20px;
+        }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-danger { background: #dc3545; }
+        .spinner { border: 3px solid #f3f3f3; border-top: 3px solid #0088cc; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto 10px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .status { padding: 15px; border-radius: 10px; margin: 20px 0; font-size: 14px; }
+        .loading { background: #e8f4fd; color: #0088cc; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .icon { font-size: 60px; margin-bottom: 20px; }
+        textarea {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+            margin-top: 10px;
+            min-height: 80px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="selectReason">
+            <h1 id="title">❌ Cancel Job</h1>
+            <p class="subtitle" id="subtitle">Select cancellation reason</p>
+            
+            <div class="reason-list" id="reasonList">
+                <div class="reason-item" onclick="selectReason('customer_unavailable')">
+                    <span id="reason1">Customer not available</span>
+                </div>
+                <div class="reason-item" onclick="selectReason('customer_refused')">
+                    <span id="reason2">Customer refused service</span>
+                </div>
+                <div class="reason-item" onclick="selectReason('emergency')">
+                    <span id="reason3">Emergency situation</span>
+                </div>
+                <div class="reason-item" onclick="selectReason('equipment_issue')">
+                    <span id="reason4">Equipment issue</span>
+                </div>
+                <div class="reason-item" onclick="selectReason('other')">
+                    <span id="reason5">Other (specify)</span>
+                </div>
+            </div>
+            
+            <div id="otherReasonInput" style="display: none;">
+                <textarea id="otherReasonText" placeholder="Please specify the reason..."></textarea>
+            </div>
+            
+            <button class="btn btn-danger" onclick="submitCancellation()" id="submitBtn" disabled>
+                <span id="btnSubmit">Confirm Cancellation</span>
+            </button>
+        </div>
+
+        <div id="processing" style="display: none; text-align: center; padding: 40px 20px;">
+            <h1 id="processingTitle">❌ Cancelling Job...</h1>
+            <div class="spinner"></div>
+            <p class="subtitle" id="processingText">Please wait</p>
+        </div>
+
+        <div id="success" style="display: none; text-align: center; padding: 40px 20px;">
+            <div class="icon">✅</div>
+            <h1 id="successTitle">Job Cancelled</h1>
+            <p class="subtitle" id="successText">The job has been cancelled successfully</p>
+        </div>
+
+        <div id="error" style="display: none; text-align: center; padding: 40px 20px;">
+            <div class="icon" id="errorIcon">❌</div>
+            <h1 id="errorTitle">Error</h1>
+            <p class="subtitle" id="errorText">Please try again</p>
+        </div>
+    </div>
+
+    <script>
+        let tg = window.Telegram.WebApp;
+        tg.expand();
+        
+        const urlParams = new URLSearchParams(window.location.search);
+        const jobId = urlParams.get('job_id');
+        const language = urlParams.get('lang') || 'en';
+        
+        const WEBHOOK_URL = 'https://n8n.la-renting.com/webhook/cancel-job';
+        const telegramUser = tg.initDataUnsafe.user;
+        
+        const translations = {
+            en: {
+                title: "Cancel Job",
+                subtitle: "Select cancellation reason",
+                reason1: "Customer not available",
+                reason2: "Customer refused service",
+                reason3: "Emergency situation",
+                reason4: "Equipment issue",
+                reason5: "Other (specify)",
+                btnSubmit: "Confirm Cancellation",
+                processingTitle: "Cancelling Job...",
+                processingText: "Please wait",
+                successTitle: "Job Cancelled",
+                successText: "The job has been cancelled successfully",
+                errorTitle: "Error",
+                errorText: "Please try again",
+                otherPlaceholder: "Please specify the reason..."
+            },
+            de: {
+                title: "Auftrag stornieren",
+                subtitle: "Stornierungsgrund auswählen",
+                reason1: "Kunde nicht verfügbar",
+                reason2: "Kunde lehnte Service ab",
+                reason3: "Notfallsituation",
+                reason4: "Geräteproblem",
+                reason5: "Sonstiges (angeben)",
+                btnSubmit: "Stornierung bestätigen",
+                processingTitle: "Auftrag wird storniert...",
+                processingText: "Bitte warten",
+                successTitle: "Auftrag storniert",
+                successText: "Der Auftrag wurde erfolgreich storniert",
+                errorTitle: "Fehler",
+                errorText: "Bitte versuchen Sie es erneut",
+                otherPlaceholder: "Bitte geben Sie den Grund an..."
+            },
+            ru: {
+                title: "Отменить работу",
+                subtitle: "Выберите причину отмены",
+                reason1: "Клиент недоступен",
+                reason2: "Клиент отказался от услуги",
+                reason3: "Чрезвычайная ситуация",
+                reason4: "Проблема с оборудованием",
+                reason5: "Другое (укажите)",
+                btnSubmit: "Подтвердить отмену",
+                processingTitle: "Отмена работы...",
+                processingText: "Пожалуйста, подождите",
+                successTitle: "Работа отменена",
+                successText: "Работа успешно отменена",
+                errorTitle: "Ошибка",
+                errorText: "Пожалуйста, попробуйте еще раз",
+                otherPlaceholder: "Пожалуйста, укажите причину..."
+            },
+            uk: {
+                title: "Скасувати роботу",
+                subtitle: "Оберіть причину скасування",
+                reason1: "Клієнт недоступний",
+                reason2: "Клієнт відмовився від послуги",
+                reason3: "Надзвичайна ситуація",
+                reason4: "Проблема з обладнанням",
+                reason5: "Інше (вкажіть)",
+                btnSubmit: "Підтвердити скасування",
+                processingTitle: "Скасування роботи...",
+                processingText: "Будь ласка, зачекайте",
+                successTitle: "Роботу скасовано",
+                successText: "Робота успішно скасована",
+                errorTitle: "Помилка",
+                errorText: "Будь ласка, спробуйте ще раз",
+                otherPlaceholder: "Будь ласка, вкажіть причину..."
+            },
+            ro: {
+                title: "Anulare lucrare",
+                subtitle: "Selectați motivul anulării",
+                reason1: "Clientul indisponibil",
+                reason2: "Clientul a refuzat serviciul",
+                reason3: "Situație de urgență",
+                reason4: "Problemă cu echipamentul",
+                reason5: "Altele (specificați)",
+                btnSubmit: "Confirmați anularea",
+                processingTitle: "Anulare lucrare...",
+                processingText: "Vă rugăm să așteptați",
+                successTitle: "Lucrare anulată",
+                successText: "Lucrarea a fost anulată cu succes",
+                errorTitle: "Eroare",
+                errorText: "Vă rugăm să încercați din nou",
+                otherPlaceholder: "Vă rugăm să specificați motivul..."
+            }
+        };
+        
+        const t = translations[language] || translations.en;
+        
+        // Apply translations
+        document.getElementById('title').textContent = `❌ ${t.title}`;
+        document.getElementById('subtitle').textContent = t.subtitle;
+        document.getElementById('reason1').textContent = t.reason1;
+        document.getElementById('reason2').textContent = t.reason2;
+        document.getElementById('reason3').textContent = t.reason3;
+        document.getElementById('reason4').textContent = t.reason4;
+        document.getElementById('reason5').textContent = t.reason5;
+        document.getElementById('btnSubmit').textContent = t.btnSubmit;
+        document.getElementById('processingTitle').textContent = `❌ ${t.processingTitle}`;
+        document.getElementById('processingText').textContent = t.processingText;
+        document.getElementById('successTitle').textContent = t.successTitle;
+        document.getElementById('successText').textContent = t.successText;
+        document.getElementById('errorTitle').textContent = t.errorTitle;
+        document.getElementById('errorText').textContent = t.errorText;
+        document.getElementById('otherReasonText').placeholder = t.otherPlaceholder;
+        
+        let selectedReason = null;
+        
+        function selectReason(reason) {
+            selectedReason = reason;
+            
+            // Clear all selections
+            document.querySelectorAll('.reason-item').forEach(item => {
+                item.classList.remove('selected');
+            });
+            
+            // Select clicked item
+            event.target.closest('.reason-item').classList.add('selected');
+            
+            // Show/hide other reason input
+            document.getElementById('otherReasonInput').style.display = 
+                reason === 'other' ? 'block' : 'none';
+            
+            // Enable submit button
+            document.getElementById('submitBtn').disabled = false;
+        }
+        
+        async function submitCancellation() {
+            if (!selectedReason) return;
+            
+            let reasonText = selectedReason;
+            
+            if (selectedReason === 'other') {
+                const otherText = document.getElementById('otherReasonText').value.trim();
+                if (!otherText) {
+                    alert(t.otherPlaceholder);
+                    return;
+                }
+                reasonText = otherText;
+            }
+            
+            // Show processing
+            document.getElementById('selectReason').style.display = 'none';
+            document.getElementById('processing').style.display = 'block';
+            
+            const cancelData = {
+                job_id: jobId,
+                action: 'cancel',
+                telegram_user_id: telegramUser?.id,
+                telegram_username: telegramUser?.username,
+                telegram_first_name: telegramUser?.first_name,
+                telegram_last_name: telegramUser?.last_name,
+                reason: reasonText,
+                timestamp: new Date().toISOString()
+            };
+            
+            try {
+                const response = await fetch(WEBHOOK_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(cancelData)
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showSuccess();
+                } else {
+                    showError(result.error_code, result.message);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showError('NETWORK_ERROR', 'Connection failed');
+            }
+        }
+        
+        function showSuccess() {
+            document.getElementById('processing').style.display = 'none';
+            document.getElementById('success').style.display = 'block';
+            setTimeout(() => tg.close(), 2000);
+        }
+        
+        function showError(errorCode, message) {
+            const errorIcons = {
+                'JOB_NOT_FOUND': '❌',
+                'UNAUTHORIZED': '🚫',
+                'INVALID_STATUS': '⚠️',
+                'NETWORK_ERROR': '📡'
+            };
+            
+            document.getElementById('processing').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('errorIcon').textContent = errorIcons[errorCode] || '❌';
+            document.getElementById('errorText').textContent = message || t.errorText;
+            
+            setTimeout(() => tg.close(), 3000);
+        }
+    </script>
+</body>
+</html>
